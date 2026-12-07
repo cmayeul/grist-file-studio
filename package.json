@@ -1,6 +1,6 @@
 {
   "name": "grist-file-studio",
-  "version": "1.23.0",
+  "version": "1.24.0",
   "description": "File Studio — a Grist custom widget by ANUPRESS. A gallery, viewer, editor and file manager for the files in your Attachments columns: photos, PDFs, video and audio open large, pictures, text files and PDFs can be edited and saved in place (PDF pages reordered, split, merged, filled and signed), files can be copied and moved between records, and zips are named after your columns. No server anywhere.",
   "type": "module",
   "private": true,
@@ -29,8 +29,10 @@
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.43.14",
     "@lezer/highlight": "1.2.5",
+    "@milkdown/crepe": "7.23.1",
     "esbuild": "^0.23.0",
     "javascript-obfuscator": "^4.1.0",
-    "marked": "18.1.0"
+    "marked": "18.1.0",
+    "pdfmake": "0.3.15"
   }
 }

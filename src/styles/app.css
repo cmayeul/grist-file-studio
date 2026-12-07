@@ -1103,3 +1103,24 @@ select.gs-pe__field { padding: 0 2px; }
 .gs-tags__label { color: var(--gs-muted); font-size: var(--gs-fs-2); margin-right: 2px; }
 .gs-note { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; min-height: 84px; }
 .gs-lb__note { white-space: pre-wrap; }
+
+/* ---- the Markdown editor (views/mdeditor.js): the page on a white sheet in the dark room, like a Word file in the viewer ---- */
+.gs-md__body { background: var(--gs-room, #0d141b); }
+.gs-md__scroll { flex: 1; min-width: 0; overflow: auto; padding: 20px 14px 56px; }
+.gs-md__sheet { max-width: 880px; min-height: 100%; margin: 0 auto; background: #ffffff; color: #1f2937; border-radius: 3px; box-shadow: 0 6px 28px rgba(0, 0, 0, 0.35); position: relative; }
+.gs-md__source { flex: 1; min-width: 0; }
+.gs-md__sheet .milkdown {
+  /* Crepe's warm theme, in the widget's cool greys and blue */
+  --crepe-color-background: #ffffff; --crepe-color-on-background: #1f2937; --crepe-color-surface: #f8fafc; --crepe-color-surface-low: #f1f5f9;
+  --crepe-color-on-surface: #1f2937; --crepe-color-on-surface-variant: #475569; --crepe-color-outline: #94a3b8; --crepe-color-primary: #1d4f9c;
+  --crepe-color-secondary: #dbe5f1; --crepe-color-on-secondary: #1f2937; --crepe-color-hover: #eef2f7; --crepe-color-selected: #e2e8f0;
+  --crepe-color-inline-area: #e5e7eb; --crepe-color-inline-code: #b42318;
+  background: transparent;
+}
+.gs-md__sheet .milkdown .ProseMirror { padding: 28px 52px 72px; min-height: 60vh; outline: none; }
+.gs-md__sheet .milkdown .ProseMirror img { max-width: 100%; }
+@media (max-width: 640px) {
+  .gs-md__scroll { padding: 8px 0 40px; }
+  .gs-md__sheet { border-radius: 0; }
+  .gs-md__sheet .milkdown .ProseMirror { padding: 18px 16px 56px; }
+}

@@ -32,7 +32,7 @@ const seg = (label, items, onPick) => {
 };
 
 /**
- * @param on {onLayout, onAdd, onDownload(anchor), onKeys, onColumns, onQuery, onGroup, onSort, onSize, onFit, onGrouped,
+ * @param on {onLayout, onAdd, onNewFile(anchor), onDownload(anchor), onKeys, onColumns, onQuery, onGroup, onSort, onSize, onFit, onGrouped,
  *            onCaptions, onCover, onMarkAll, onMarkedZip, onMarkedRemove, onMarkedClear}
  */
 export function createBars(chrome, filters, on) {
@@ -44,6 +44,7 @@ export function createBars(chrome, filters, on) {
   const counts = el('span', { class: 'gs-counts', role: 'status' });
   const tree = el('button', { type: 'button', class: 'gs-btn gs-btn--tree', title: t('Show or hide the list of folders'), 'aria-pressed': 'false', onclick: () => on.onTree() }, [icon('folder2'), el('span', { class: 'gs-btn__label', text: t('Folders') })]);
   const add = el('button', { type: 'button', class: 'gs-btn gs-btn--primary', title: t('Add files (or drop them anywhere, or paste)'), onclick: () => on.onAdd() }, [icon('plus'), el('span', { class: 'gs-wide', text: t('Add files') }), el('span', { class: 'gs-narrow', text: t('Add') })]);
+  const newFile = el('button', { type: 'button', class: 'gs-btn', title: t('Write a new file here'), 'aria-haspopup': 'menu', onclick: () => on.onNewFile(newFile) }, [icon('edit'), el('span', { class: 'gs-btn__label', text: t('New') })]);
   const download = el('button', { type: 'button', class: 'gs-btn', title: t('Download or zip files'), 'aria-label': t('Download'), 'aria-haspopup': 'menu', onclick: () => on.onDownload(download) }, [icon('download2'), el('span', { class: 'gs-btn__label', text: t('Download') })]);
   const keys = el('button', { type: 'button', class: 'gs-btn gs-btn--key', text: '?', title: t('Keyboard shortcuts (?)'), 'aria-label': t('Keyboard shortcuts'), onclick: () => on.onKeys() });
   const storage = el('button', { type: 'button', class: 'gs-btn', title: t('Where the space goes, and how to make room'), 'aria-label': t('Storage'), onclick: () => on.onStorage() }, [icon('database'), el('span', { class: 'gs-btn__label', text: t('Storage') })]);
@@ -56,7 +57,7 @@ export function createBars(chrome, filters, on) {
       ]),
       mode, layouts.box, tree, counts,
     ]),
-    el('div', { class: 'gs-bar-right' }, [add, download, keys, storage, columns]),
+    el('div', { class: 'gs-bar-right' }, [add, newFile, download, keys, storage, columns]),
   );
 
   // ---- filters ----
@@ -154,6 +155,7 @@ export function createBars(chrome, filters, on) {
       tree.setAttribute('aria-pressed', s.tree ? 'true' : 'false');
       counts.textContent = level === 'full' ? [tn(s.records, '{n} record', '{n} records'), tn(s.files, '{n} file', '{n} files')].join(' · ') : '';
       add.hidden = level !== 'full' || !s.editable;
+      newFile.hidden = add.hidden;
       download.hidden = level !== 'full' || !s.files;
       columns.hidden = level === 'bare';
       storage.hidden = level === 'bare';
