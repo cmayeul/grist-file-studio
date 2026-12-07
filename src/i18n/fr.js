@@ -1162,6 +1162,7 @@ export const FR = {
   'Column for new files': `Colonne des nouveaux fichiers`,
   'Where a new Markdown file is saved.': `Où est enregistré un nouveau fichier Markdown.`,
   'The main files column': `Colonne principale des fichiers`,
+  'Pictures cannot be stored in a Markdown file. Link one by its web address instead.': `Une image ne peut pas être stockée dans un fichier Markdown. Faites un lien vers son adresse web.`,
   'Which column should the PDF go in?': `Dans quelle colonne mettre le PDF${NN}?`,
   'Write a new file here': `Écrire un nouveau fichier ici`,
   'Write here, or type / for blocks': `Écrivez ici, ou tapez / pour des blocs`,

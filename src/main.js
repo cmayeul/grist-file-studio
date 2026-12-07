@@ -1458,7 +1458,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Escape' && (S.marked.size || S.clip)) { e.preventDefault(); if (S.clip) dropClip(); if (S.marked.size) clearMarks(); }
 });
 document.addEventListener('paste', (e) => {
-  if (e.target.closest?.('input, textarea') || S.lb) return;
+  if (e.target.closest?.('input, textarea, .gs-md') || S.lb) return;   // the Markdown editor takes its own pastes
   const files = [...(e.clipboardData?.files || [])];
   // Nothing from the computer's clipboard, but files cut or copied here: paste them into the selected record.
   if (!files.length) { if (S.clip && V().layout !== 'viewer') { e.preventDefault(); pasteClip(S.current); } return; }
@@ -1469,9 +1469,9 @@ document.addEventListener('paste', (e) => {
   addFiles(named, V().layout === 'viewer' ? S.current : null);
 });
 // Files dropped outside every card, header and viewer: ask what to do with them.
-shell.addEventListener('dragover', (e) => { if (canEdit() && [...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); });
+shell.addEventListener('dragover', (e) => { if (canEdit() && !e.target.closest?.('.gs-md') && [...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); });
 shell.addEventListener('drop', (e) => {
-  if (!canEdit() || !e.dataTransfer?.files?.length || e.defaultPrevented) return;
+  if (!canEdit() || !e.dataTransfer?.files?.length || e.defaultPrevented || e.target.closest?.('.gs-md')) return;
   e.preventDefault();
   addFiles(droppedFiles(e.dataTransfer), null);
 });

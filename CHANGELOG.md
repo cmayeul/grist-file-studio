@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.24.2
+
+- **Pasting or dropping a picture in the Markdown editor.** A screenshot pasted into the editor was added to the record as a separate file by the widget's own paste, and the editor itself would have written a temporary `blob:` address into the text, dead after a reload. Both are stopped: the editor says that pictures cannot be stored in a Markdown file and leaves the text alone. A picture copied from a web page with its address (HTML) is kept as a link; one that arrives as embedded data (`data:`) is written into the file as it is, which makes the file large.
+
 ## 1.24.1
 
 Markdown editor, fixes after first use:

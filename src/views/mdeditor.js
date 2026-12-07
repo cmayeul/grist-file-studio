@@ -240,6 +240,16 @@ export async function openMarkdownEditor(host, o) {
     try { await crepe.destroy(); } catch { /* already gone */ }
     view?.destroy(); release(); root.remove();
   }
+  // A picture pasted or dropped as a file would become a temporary address (blob:) that is dead after a reload, and the file
+  // has no place to live: say so, and leave the text alone.
+  const refuse = (e) => {
+    const files = [...((e.clipboardData || e.dataTransfer)?.files || [])];
+    if (!files.some((x) => /^image\//.test(x.type))) return;
+    e.preventDefault(); e.stopPropagation();
+    flash(t('Pictures cannot be stored in a Markdown file. Link one by its web address instead.'));
+  };
+  root.addEventListener('paste', refuse, true);
+  root.addEventListener('drop', refuse, true);
   // Escape closes, unless something inside used it first (a menu, Crepe's link box, CodeMirror's search panel).
   root.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !e.defaultPrevented && !e.target.closest('.cm-panels, .gs-dialog, .gs-menu, .milkdown [data-show="true"], .milkdown input')) { e.preventDefault(); close(); }
