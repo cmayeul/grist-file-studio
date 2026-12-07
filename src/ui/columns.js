@@ -138,6 +138,8 @@ export function openColumns(host, o) {
     const exportCols = fileCols.filter((c) => !c.isFormula);
     if (exportCols.length) {
       body.append(el('h3', { text: t('Exports') }));
+      body.append(select('gs-c-newcol', t('Column for new files'), [['', exportCols.length > 1 ? t('(ask each time)') : t('(the only one)')], ...exportCols.map((c) => [c.id, c.label])], s.export?.newFileColumn || '',
+        (v) => { s.export = { ...(s.export || {}), newFileColumn: v }; }, t('Where a new Markdown file is saved.')));
       body.append(select('gs-c-pdfcol', t('Column for exported PDFs'), [['', exportCols.length > 1 ? t('(ask each time)') : t('(the only one)')], ...exportCols.map((c) => [c.id, c.label])], s.export?.pdfColumn || '',
         (v) => { s.export = { ...(s.export || {}), pdfColumn: v }; }, t('Where “Save the PDF in the record” puts the PDF of a Markdown file.')));
     }

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.24.1
+
+Markdown editor, fixes after first use:
+
+- **Which column.** A new Markdown file asks which Attachments column it goes in when the table has several (the dialog offers the main files column first). **Columns and options → Exports → Column for new files** fixes the choice for good.
+- **Opens on the page.** A Markdown file opened from the viewer, the wall, a card, a double click or Enter opens in the editor at once, with no preview of the raw text and no Edit click. A file over 2 MB still opens as a preview.
+- **The `/` key.** Typing in the editor (page or Source) no longer triggers the widget's shortcuts: `/` types a slash (and opens Crepe's block menu at the start of a line) instead of jumping to the search box, and Ctrl+Z / Ctrl+Y undo inside the editor only.
+- **PDF of an unsaved file.** "Save the PDF in the record…" works for a file not saved yet: the PDF goes into the record the file was made for, or into a record of its own, in the column of the Exports setting or the one you pick.
+- **Pictures.** Documented in the README: they stay as Markdown links; the editor shows them when the address is a web address, and the PDF shows their description in brackets.
+
 ## 1.24.0
 
 **Markdown files are written on a page, and a page can become a PDF.** A `.md` file (or `.markdown`) now opens in a Markdown editor instead of the plain text editor (Edit… on a file, or `E` in the lightbox):

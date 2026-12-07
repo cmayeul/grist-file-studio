@@ -382,6 +382,8 @@ function lightboxList(scope) {
   return recordOf(scope)?.files || [];
 }
 function openFile(f, list, scope) {
+  // A Markdown file opens in its editor, not in a preview of its raw text.
+  if (isMarkdown(f.ext) && canEditContent(f)) { S.lb?.box.close(); editFile(f); return; }
   S.lb?.box.close();
   const files = list || lightboxList(scope);
   const index = Math.max(0, files.findIndex((x) => x.key === f.key));
@@ -482,29 +484,39 @@ async function editFile(f) {
 const pdfColumns = () => S.columns.filter((c) => c.kind === 'Attachments' && !c.isFormula);
 
 /** What the Markdown editor needs to save its PDF into the record (see views/mdeditor.js). */
-function pdfExportOptions(f, { isNew = false } = {}) {
+function pdfExportOptions(f) {
   const cols = pdfColumns();
-  const why = isNew ? t('Save the file first; then its PDF can go into the record.') : !canEdit() ? readOnlyWhy() : !cols.length ? t('This table has no Attachments column to put a PDF in.') : null;
+  const why = !canEdit() ? readOnlyWhy() : !cols.length ? t('This table has no Attachments column to put a PDF in.') : null;
   return { canAttachPdf: !why, attachWhy: why, onExportPdf: (blob, o) => exportedPdf(f, blob, o) };
 }
 
-/** The editor's PDF: downloaded, or uploaded and put in the record, in the column chosen in Columns, or asked for. */
+/** Ask which Attachments column a file goes in, unless the settings name one or there is only one. null when cancelled. */
+async function chooseColumn(cols, { saved, first, firstNote = t('The column of this file'), title, body, pause }) {
+  let col = cols.find((c) => c.id === saved) || (cols.length === 1 ? cols[0] : null);
+  if (col || !cols.length) return col;
+  pause?.(true);
+  const ordered = [...cols].sort((a, b) => (b.id === first) - (a.id === first));
+  const picked = await choiceBox(shell, {
+    title, body,
+    choices: ordered.map((c) => [c.label, c.id, c.id === first ? firstNote : null]),
+  });
+  pause?.(false);
+  return picked ? cols.find((c) => c.id === picked) : null;
+}
+
+/** The editor's PDF: downloaded, or uploaded and put in the record, in the column chosen in Columns, or asked for.
+ *  A file not saved yet (`f.rowId` null or `f.attId` -1) still has its PDF saved: into its target record, or a record made for it. */
 async function exportedPdf(f, blob, { mode, name, pause }) {
   if (mode === 'download') { saveBlob(blob, name); return true; }
   const cols = pdfColumns();
-  let col = cols.find((c) => c.id === S.settings.export?.pdfColumn) || (cols.length === 1 ? cols[0] : null);
-  if (!col) {
-    if (!cols.length) return false;
-    pause?.(true);
-    const ordered = [...cols].sort((a, b) => (b.id === f.col) - (a.id === f.col));
-    const picked = await choiceBox(shell, {
-      title: t('Which column should the PDF go in?'),
-      body: t('You can choose one for good in Columns and options.'),
-      choices: ordered.map((c) => [c.label, c.id, c.id === f.col ? t('The column of this file') : null]),
-    });
-    pause?.(false);
-    if (!picked) return false;
-    col = cols.find((c) => c.id === picked);
+  const col = await chooseColumn(cols, { saved: S.settings.export?.pdfColumn, first: f.col, pause,
+    title: t('Which column should the PDF go in?'), body: t('You can choose one for good in Columns and options.') });
+  if (!col) return false;
+  if (f.rowId == null || !rowOf(f.rowId)) {   // a new file with no record yet: the PDF gets a record of its own
+    const id = await uploadOne(blob, name);
+    if (id == null) return false;
+    const titleCol = S.columns.find((c) => c.id === S.roles.title) || null;
+    return write(newRecords(S.tableId, [{ id, name }], { titleCol, filesCol: col.id, prefill: linkPrefill() }), t('Made a new record for “{name}”.', { name }));
   }
   const cell = cellOf(f.rowId, col.id);
   // a PDF of this name is there already (an earlier export): replace it, or keep both
@@ -525,7 +537,7 @@ async function exportedPdf(f, blob, { mode, name, pause }) {
   if (id == null) return false;
   const actions = replace
     ? replaceFile(S.tableId, { rowId: f.rowId, col: col.id, index: ids.indexOf(same), attId: same }, cell, id)
-    : col.id === f.col ? insertAfter(S.tableId, f, cell, id) : addFilesActions(S.tableId, f.rowId, col.id, cell, [id]);
+    : f.attId !== -1 && col.id === f.col ? insertAfter(S.tableId, f, cell, id) : addFilesActions(S.tableId, f.rowId, col.id, cell, [id]);
   return write(actions, replace ? t('Replaced “{name}” in the record.', { name }) : t('Added “{name}” to the record.', { name }));
 }
 
@@ -540,8 +552,11 @@ function newFileMenu(anchor) {
 /** Write a new Markdown file: ask for its name, then open the editor on it. `rowId` is the record it goes into (the selected one by default). */
 async function newMarkdown(rowId = undefined) {
   if (!canEdit()) { toast(readOnlyWhy()); return; }
-  const col = fileColumn();
-  if (!col) { toast(S.roles.files.length ? t('The files columns here are formulas: files cannot be added to them.') : t('Add an Attachments column first.')); return; }
+  const cols = pdfColumns();
+  if (!cols.length) { toast(S.roles.files.length ? t('The files columns here are formulas: files cannot be added to them.') : t('Add an Attachments column first.')); return; }
+  const col = await chooseColumn(cols, { saved: S.settings.export?.newFileColumn, first: fileColumn()?.id, firstNote: t('The main files column'),
+    title: t('Which column should the new file go in?'), body: t('You can choose one for good in Columns and options.') });
+  if (!col) return;
   const target = rowId === undefined ? (S.view.folder != null && recordOf(S.view.folder) ? S.view.folder : recordOf(S.current) ? S.current : null) : rowId;
   const rec = target != null ? recordOf(target) : null;
   const taken = new Set((rec?.files || []).map((x) => x.name));
@@ -557,17 +572,15 @@ async function newMarkdown(rowId = undefined) {
     (await import('./views/mdeditor.js')).openMarkdownEditor(shell, {
       file, isNew: true, initialText: starterText(baseOf(full)), source, culture: gristCulture(),
       canSave: canEdit(), canCopy: false,
-      onSave: (blob, o) => saveNewFile(blob, o, rec ? rec.rowId : null),
-      ...pdfExportOptions(file, { isNew: true }),
+      onSave: (blob, o) => saveNewFile(blob, o, rec ? rec.rowId : null, col),
+      ...pdfExportOptions(file),
     });
   } catch (e) { toast(t('The editor did not open: {why}', { why: errText(e) })); }
 }
 
 /** Save a file written in the editor: download it, or upload it into its record (or into a record made for it). */
-async function saveNewFile(blob, { mode, name }, rowId) {
+async function saveNewFile(blob, { mode, name }, rowId, col) {
   if (mode === 'download') { saveBlob(blob, name); return true; }
-  const col = fileColumn();
-  if (!col) { toast(t('Add an Attachments column first.')); return false; }
   const id = await uploadOne(blob, name);
   if (id == null) return false;
   if (rowId != null && rowOf(rowId)) return write(addFilesActions(S.tableId, rowId, col.id, cellOf(rowId, col.id), [id]), t('Added “{name}”.', { name }));
@@ -1426,7 +1439,7 @@ function openColumnsPanel(scrollTo) {
 // ---- keyboard and clipboard ------------------------------------------------------------------------------------------
 document.addEventListener('keydown', (e) => {
   if (S.lb || e.target.closest?.('.gs-dialog, .gs-drawer, .gs-menu')) return;
-  const typing = e.target.closest?.('input, textarea, select');
+  const typing = e.target.closest?.('input, textarea, select, [contenteditable="true"], .cm-editor, .ProseMirror');
   const mod = e.ctrlKey || e.metaKey;
   if (mod && !e.shiftKey && !e.altKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); openFinder(); return; }
   if (mod && !typing && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }

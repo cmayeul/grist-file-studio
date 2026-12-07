@@ -1,7 +1,7 @@
 # File Studio — a custom widget for Grist (by ANUPRESS)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2563EB.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.24.0-0F1B2D.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.24.1-0F1B2D.svg)](CHANGELOG.md)
 
 Grist keeps the files of a table in **Attachments** columns, where a cell shows a few thumbnails. File Studio is where you **work with
 those files**: see them as cards, as a wall, as a list or one record at a time; open anything large (photos, PDFs, Word, Excel and
@@ -546,3 +546,11 @@ library is the same kind of bundle, `vendor/pdflib/pdflib.mjs` (`node scripts/bu
 
 MIT, see [LICENSE](LICENSE). Bundled third-party code (Grist's plugin API, pdf.js, Sortable,
 CodeMirror, marked, pdf-lib, libheif, tesseract.js) is listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+## Markdown files and pictures
+
+The Markdown editor does not store pictures. A picture in a `.md` file is only the line `![description](address)`, and the file keeps that line exactly as it is.
+
+- **Web address** (`https://…`): the page shows the picture, if the site allows it. The PDF shows its description in brackets, not the picture.
+- **Path** (`images/photo.png`): the page cannot find it, since a file in a record has no folder beside it. The line is kept in the file and the page shows an empty frame. The PDF shows the description in brackets.
+- **Adding a picture from the editor** (the Image block of the slash menu) is turned off, as there is nowhere to put the uploaded file. To use a picture, put it in the record as an attachment and link its web address, or type the line in the Source tab.
