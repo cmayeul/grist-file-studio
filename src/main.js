@@ -23,6 +23,7 @@ import { addFiles as addFilesActions, removeFile, removeFiles, moveFile, newReco
 import { buildIndex, cellLink } from './model/locations.js';
 import { exportPaths, safeName } from './model/names.js';
 import { extOf, baseOf, sizeText, typeLabel } from './model/kinds.js';
+import { isMarkdown, starterText, uniqueName } from './model/mdfile.js';
 import { readOptions, writeOptions, readView, writeView } from './model/settings.js';
 import { createThumbs } from './media/thumbs.js';
 import { openPdf } from './media/pdf.js';
@@ -186,6 +187,7 @@ function dropViews() { wall?.destroy(); wall = null; viewer?.destroy(); viewer =
 const bars = createBars(chrome, filters, {
   onLayout: (id) => { setView({ layout: id }); clearMarks(false); render(); announce(t(id === 'cards' ? 'Cards' : id === 'files' ? 'Files' : 'Viewer')); },
   onAdd: () => pickFiles(S.current),
+  onNewFile: (anchor) => newFileMenu(anchor),
   onDownload: (anchor) => downloadMenu(anchor),
   onKeys: () => openKeys(shell),
   onColumns: () => openColumnsPanel(),
@@ -448,8 +450,8 @@ function fileMenu(f, anchor) {
 // ---- what can be edited -------------------------------------------------------------------------------------------
 // Pictures the browser can decode and re-encode, text, and PDFs. Video, audio and office files are not edited.
 const IMAGE_EDITABLE = /^(jpe?g|jfif|pjpeg|png|webp|bmp|gif|avif|heic|heif)$/;
-const editorKind = (f) => (IMAGE_EDITABLE.test(f.ext) ? 'image' : f.ext === 'pdf' ? 'pdf' : f.kind === 'text' || f.ext === 'svg' ? 'text' : null);
-const canEditContent = (f) => { const k = editorKind(f); return k === 'image' ? f.size <= 60e6 : k === 'pdf' ? f.size <= 80e6 : k === 'text' ? f.size <= 2e6 : false; };
+const editorKind = (f) => (IMAGE_EDITABLE.test(f.ext) ? 'image' : f.ext === 'pdf' ? 'pdf' : isMarkdown(f.ext) ? 'markdown' : f.kind === 'text' || f.ext === 'svg' ? 'text' : null);
+const canEditContent = (f) => { const k = editorKind(f); return k === 'image' ? f.size <= 60e6 : k === 'pdf' ? f.size <= 80e6 : k === 'text' || k === 'markdown' ? f.size <= 2e6 : false; };
 // What can be merged into one PDF: PDFs and the pictures the browser can read.
 const MERGEABLE = /^(pdf|jpe?g|jfif|pjpeg|png|webp|gif|bmp|avif)$/;
 const mergeable = (f) => MERGEABLE.test(f.ext) && f.size <= 80e6;
@@ -467,8 +469,110 @@ async function editFile(f) {
   try {
     if (kind === 'image') (await import('./views/imageeditor.js')).openImageEditor(shell, opts);
     else if (kind === 'pdf') (await import('./views/pdfeditor.js')).openPdfEditor(shell, opts);
+    else if (kind === 'markdown') (await import('./views/mdeditor.js')).openMarkdownEditor(shell, { ...opts, ...pdfExportOptions(f) });
     else (await import('./views/texteditor.js')).openTextEditor(shell, opts);
   } catch (e) { toast(t('The editor did not open: {why}', { why: errText(e) })); }
+}
+
+// ---- new Markdown files, and Markdown as PDF ------------------------------------------------------------------------------
+// A new file is written in the editor before it exists: nothing is uploaded until Save, so closing the editor leaves no stray file
+// behind. Saving uploads it into the record it was made for, or makes a record named after it.
+
+/** The columns an exported PDF can go into: Attachments columns of this table that are not formulas. */
+const pdfColumns = () => S.columns.filter((c) => c.kind === 'Attachments' && !c.isFormula);
+
+/** What the Markdown editor needs to save its PDF into the record (see views/mdeditor.js). */
+function pdfExportOptions(f, { isNew = false } = {}) {
+  const cols = pdfColumns();
+  const why = isNew ? t('Save the file first; then its PDF can go into the record.') : !canEdit() ? readOnlyWhy() : !cols.length ? t('This table has no Attachments column to put a PDF in.') : null;
+  return { canAttachPdf: !why, attachWhy: why, onExportPdf: (blob, o) => exportedPdf(f, blob, o) };
+}
+
+/** The editor's PDF: downloaded, or uploaded and put in the record, in the column chosen in Columns, or asked for. */
+async function exportedPdf(f, blob, { mode, name, pause }) {
+  if (mode === 'download') { saveBlob(blob, name); return true; }
+  const cols = pdfColumns();
+  let col = cols.find((c) => c.id === S.settings.export?.pdfColumn) || (cols.length === 1 ? cols[0] : null);
+  if (!col) {
+    if (!cols.length) return false;
+    pause?.(true);
+    const ordered = [...cols].sort((a, b) => (b.id === f.col) - (a.id === f.col));
+    const picked = await choiceBox(shell, {
+      title: t('Which column should the PDF go in?'),
+      body: t('You can choose one for good in Columns and options.'),
+      choices: ordered.map((c) => [c.label, c.id, c.id === f.col ? t('The column of this file') : null]),
+    });
+    pause?.(false);
+    if (!picked) return false;
+    col = cols.find((c) => c.id === picked);
+  }
+  const cell = cellOf(f.rowId, col.id);
+  // a PDF of this name is there already (an earlier export): replace it, or keep both
+  const ids = attachmentIds(cell);
+  const same = ids.find((id) => S.meta.get(id)?.name === name);
+  let replace = false;
+  if (same != null) {
+    pause?.(true);
+    const choice = await choiceBox(shell, {
+      title: t('“{name}” is already in this record', { name }),
+      choices: [[t('Replace it'), 'replace', t('The new PDF takes its place; Undo brings the old one back.')], [t('Keep both'), 'both']],
+    });
+    pause?.(false);
+    if (!choice) return false;
+    replace = choice === 'replace';
+  }
+  const id = await uploadOne(blob, name);
+  if (id == null) return false;
+  const actions = replace
+    ? replaceFile(S.tableId, { rowId: f.rowId, col: col.id, index: ids.indexOf(same), attId: same }, cell, id)
+    : col.id === f.col ? insertAfter(S.tableId, f, cell, id) : addFilesActions(S.tableId, f.rowId, col.id, cell, [id]);
+  return write(actions, replace ? t('Replaced “{name}” in the record.', { name }) : t('Added “{name}” to the record.', { name }));
+}
+
+/** The "New" button's menu: the kinds of file that can be written here. */
+function newFileMenu(anchor) {
+  const can = canEdit() && !!fileColumn();
+  openMenu(shell, anchor, [
+    [t('Markdown file (.md)'), () => newMarkdown(), { disabled: !can, note: can ? null : (readOnlyWhy() || t('Add an Attachments column first.')), hint: t('Written on a page, with a PDF export') }],
+  ]);
+}
+
+/** Write a new Markdown file: ask for its name, then open the editor on it. `rowId` is the record it goes into (the selected one by default). */
+async function newMarkdown(rowId = undefined) {
+  if (!canEdit()) { toast(readOnlyWhy()); return; }
+  const col = fileColumn();
+  if (!col) { toast(S.roles.files.length ? t('The files columns here are formulas: files cannot be added to them.') : t('Add an Attachments column first.')); return; }
+  const target = rowId === undefined ? (S.view.folder != null && recordOf(S.view.folder) ? S.view.folder : recordOf(S.current) ? S.current : null) : rowId;
+  const rec = target != null ? recordOf(target) : null;
+  const taken = new Set((rec?.files || []).map((x) => x.name));
+  const name = await textBox(shell, {
+    title: t('New Markdown file'), label: t('File name'), value: uniqueName(t('Note'), 'md', taken), select: [0, uniqueName(t('Note'), 'md', taken).length - 3],
+    body: rec ? t('It will be added to “{name}”.', { name: rec.title || t('the selected record') }) : t('There is no selected record, so it gets a record of its own, named after it.'),
+    check: (v) => (safeName(v) !== v ? t('A name cannot contain / : * ? " < > | or a backslash.') : null),
+  });
+  if (!name) return;
+  const full = /\.(md|markdown)$/i.test(name) ? name : name + '.md';
+  const file = { name: full, ext: extOf(full), size: 0, kind: 'text', rowId: rec ? rec.rowId : null, col: col.id, index: -1, attId: -1 };
+  try {
+    (await import('./views/mdeditor.js')).openMarkdownEditor(shell, {
+      file, isNew: true, initialText: starterText(baseOf(full)), source, culture: gristCulture(),
+      canSave: canEdit(), canCopy: false,
+      onSave: (blob, o) => saveNewFile(blob, o, rec ? rec.rowId : null),
+      ...pdfExportOptions(file, { isNew: true }),
+    });
+  } catch (e) { toast(t('The editor did not open: {why}', { why: errText(e) })); }
+}
+
+/** Save a file written in the editor: download it, or upload it into its record (or into a record made for it). */
+async function saveNewFile(blob, { mode, name }, rowId) {
+  if (mode === 'download') { saveBlob(blob, name); return true; }
+  const col = fileColumn();
+  if (!col) { toast(t('Add an Attachments column first.')); return false; }
+  const id = await uploadOne(blob, name);
+  if (id == null) return false;
+  if (rowId != null && rowOf(rowId)) return write(addFilesActions(S.tableId, rowId, col.id, cellOf(rowId, col.id), [id]), t('Added “{name}”.', { name }));
+  const titleCol = S.columns.find((c) => c.id === S.roles.title) || null;
+  return write(newRecords(S.tableId, [{ id, name }], { titleCol, filesCol: col.id, prefill: linkPrefill() }), t('Made a new record for “{name}”.', { name }));
 }
 
 /** Upload one file, with a line in the tray. Resolves the new id, or null. */
@@ -1697,6 +1801,7 @@ function recordMenu(rowId, anchor) {
     clipN() > 0 && [tn(clipN(), 'Paste {n} file here', 'Paste {n} files here'), () => pasteClip(rowId), { disabled: !can }],
     null,
     S.roles.parent ? [t('New subfolder…'), () => newFolder({ parent: rowId }), { disabled: !folder, note: folder ? null : folderWhy() }] : [t('New folder…'), () => newFolder(), { disabled: !folder, note: folder ? null : folderWhy() }],
+    [t('New Markdown file…'), () => newMarkdown(rowId), { disabled: !can }],
     [t('Rename folder…'), () => renameFolder(rowId), { disabled: !folder }],
     S.roles.parent && [t('Move folder to…'), () => moveFolderTo(rowId), { disabled: !canEdit() }],
     S.roles.parent && S.tree?.nodes.get(rowId)?.parent && [t('Move to the top level'), () => moveFolder(rowId, 0), { disabled: !canEdit() }],
@@ -1720,6 +1825,7 @@ function spaceMenu(anchor) {
     [t('Import a folder…'), () => pickFolder(null), { disabled: !(canEdit() && fileColumn() && folder), hint: t('From your computer, with the folders inside it') }],
     clipN() > 0 && recordOf(S.current) && [tn(clipN(), 'Paste {n} file into “{record}”', 'Paste {n} files into “{record}”').replace('{record}', recordOf(S.current).title || t('the selected record')), () => pasteClip(S.current)],
     [t('New folder…'), () => newFolder({ parent: S.view.folder }), { disabled: !folder, note: folder ? null : folderWhy() }],
+    [t('New Markdown file…'), () => newMarkdown(), { disabled: !(canEdit() && fileColumn()) }],
     null,
     files && shownFiles().length > 0 && [t('Mark all shown'), () => { for (const f of shownFiles()) S.marked.add(f.key); renderState(); }],
     [t('Find a file, a folder or a command'), () => openFinder(), { hint: 'Ctrl+K' }],
@@ -1783,6 +1889,7 @@ function paletteItems() {
   if (edit) cmd(t('Add files…'), () => pickFiles(null), { disabled: !can });
   if (edit) cmd(t('Import a folder…'), () => pickFolder(null), { disabled: !(can && canFolder()), hint: t('From your computer, with the folders inside it') });
   if (edit) cmd(t('New folder…'), () => newFolder({ parent: S.view.folder }), { disabled: !canFolder(), hint: canFolder() ? '' : folderWhy() });
+  if (edit) cmd(t('New Markdown file…'), () => newMarkdown(), { disabled: !can, hint: t('Written on a page, with a PDF export') });
   cmd(treeShown() ? t('Hide the folder list') : t('Show the folder list'), () => setTreeShown(!treeShown()));
   if (S.view.folder) cmd(t('Show all files'), () => chooseFolder(null));
   if (S.marked.size) cmd(t('Unmark all'), () => clearMarks(), { keys: 'Esc' });

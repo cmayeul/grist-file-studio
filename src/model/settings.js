@@ -18,6 +18,7 @@ export const DEFAULTS = Object.freeze({
   files: Object.freeze({ grouped: true, fit: 'justify', size: 180, captions: false }),
   zip: Object.freeze({ pattern: '{file}', folders: true, folderPattern: '{record}', manifest: true }),
   upload: Object.freeze({ shrink: false, maxSide: 2560 }),
+  export: Object.freeze({ pdfColumn: '' }),
 });
 
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
@@ -31,6 +32,7 @@ export function readOptions(options) {
   const f = isObj(o.files) ? o.files : {};
   const z = isObj(o.zip) ? o.zip : {};
   const u = isObj(o.upload) ? o.upload : {};
+  const x = isObj(o.export) ? o.export : {};
   return {
     roles: isObj(o.roles) ? o.roles : null,
     layout: LAYOUTS.includes(o.layout) ? o.layout : DEFAULTS.layout,
@@ -54,6 +56,8 @@ export function readOptions(options) {
       shrink: typeof u.shrink === 'boolean' ? u.shrink : DEFAULTS.upload.shrink,
       maxSide: int(u.maxSide, 640, 8000) ?? DEFAULTS.upload.maxSide,
     },
+    // the Attachments column an exported PDF goes into ('' = ask, unless the table has only one)
+    export: { pdfColumn: str(x.pdfColumn) ?? DEFAULTS.export.pdfColumn },
   };
 }
 
@@ -67,6 +71,7 @@ export function writeOptions(s, storedRoles) {
     files: { ...s.files },
     zip: { ...s.zip },
     upload: { ...s.upload },
+    export: { ...s.export },
   };
 }
 

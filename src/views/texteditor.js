@@ -30,7 +30,7 @@ function markdownOnce(CM) {
   mdReady = true;
   CM.marked.use({ renderer: { checkbox({ checked }) { return checked ? '☑ ' : '☐ '; } } });
 }
-const loadCM = () => (cmP ||= import(/* @vite-ignore */ new URL('vendor/codemirror/editor.mjs', document.baseURI).href).catch((e) => { cmP = null; throw e; }));
+export const loadCM = () => (cmP ||= import(/* @vite-ignore */ new URL('vendor/codemirror/editor.mjs', document.baseURI).href).catch((e) => { cmP = null; throw e; }));
 
 function language(CM, ext) {
   switch (ext) {
@@ -47,7 +47,7 @@ function language(CM, ext) {
 }
 
 /** Colours for the code, from the family's dark tints: readable on the dark room, never neon. */
-function theme(CM) {
+export function theme(CM) {
   const t2 = CM.tags;
   return [
     CM.EditorView.theme({

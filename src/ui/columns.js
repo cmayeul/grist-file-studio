@@ -134,6 +134,13 @@ export function openColumns(host, o) {
       check(t('Shrink large photos before uploading'), s.upload.shrink, (on) => { s.upload.shrink = on; }),
       el('p', { class: 'gs-hint', text: t('Longest side {px} px. Saves space in the document, and also removes the location and camera data stored in photos.', { px: s.upload.maxSide }) }),
     ]));
+    // ---- exports
+    const exportCols = fileCols.filter((c) => !c.isFormula);
+    if (exportCols.length) {
+      body.append(el('h3', { text: t('Exports') }));
+      body.append(select('gs-c-pdfcol', t('Column for exported PDFs'), [['', exportCols.length > 1 ? t('(ask each time)') : t('(the only one)')], ...exportCols.map((c) => [c.id, c.label])], s.export?.pdfColumn || '',
+        (v) => { s.export = { ...(s.export || {}), pdfColumn: v }; }, t('Where “Save the PDF in the record” puts the PDF of a Markdown file.')));
+    }
     // ---- language (this browser)
     body.append(el('h3', { text: t('This browser') }));
     body.append(select('gs-c-lang', t('Language of the widget'), UI_LANGUAGES.map((l) => [l.id, l.id === 'auto' ? t('Automatic') : l.label]), language, (v) => { language = v; }));

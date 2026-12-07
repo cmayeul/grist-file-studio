@@ -72,6 +72,26 @@ The exact version of each package is in the bundle's first lines, and each one's
 word for word, is in `vendor/codemirror/LICENSES.txt`, which `scripts/build-editor.mjs` writes from
 the packages themselves.
 
+## Milkdown and Crepe (the Markdown editor)
+
+`vendor/crepe/crepe.mjs` and `crepe.css` — one bundle and its stylesheet, loaded only when someone opens a
+Markdown file. Milkdown (<https://milkdown.dev>) and its Crepe editor are under the **MIT License**
+(Copyright (c) Milkdown contributors), with ProseMirror (MIT, Marijn Haverbeke and others), remark/unified
+and micromark (MIT), and the other packages listed in the bundle's first lines. 115 of the 116 packages
+are MIT; DOMPurify is offered under "MPL-2.0 OR Apache-2.0" and is used here under the **Apache License 2.0**
+(`vendor/LICENSE-Apache-2.0.txt`). The exact version of each package is in the bundle's first lines, and each
+one's own licence text, word for word, is in `vendor/crepe/LICENSES.txt`, which `scripts/build-crepe.mjs` writes
+from the packages themselves.
+
+## pdfmake (the Markdown PDF export)
+
+`vendor/pdfmake/pdfmake.mjs` — pdfmake (<https://pdfmake.github.io/docs/>), with the PDFKit and fontkit
+libraries it is built on, and marked for reading the Markdown. Loaded only when a Markdown page is exported to a
+PDF. All under the **MIT License**, except `sax` (BlueOak-1.0.0, a permissive licence). The text is drawn in
+**Roboto** (Copyright Google, **Apache License 2.0**, `vendor/LICENSE-Apache-2.0.txt`) and in the PDF standard
+font Courier for code. The licence of each package is in `vendor/pdfmake/LICENSES.txt`, which
+`scripts/build-pdfmake.mjs` writes from the packages themselves.
+
 ## pdf-lib (the PDF tools)
 
 `vendor/pdflib/pdflib.mjs` — the @cantoo fork of pdf-lib, <https://github.com/cantoo-scribe/pdf-lib>

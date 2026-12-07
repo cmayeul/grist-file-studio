@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.24.0
+
+**Markdown files are written on a page, and a page can become a PDF.** A `.md` file (or `.markdown`) now opens in a Markdown editor instead of the plain text editor (Edit… on a file, or `E` in the lightbox):
+
+- **The page.** Milkdown's Crepe editor shows the file as a document: headings, bold and italic, lists, task lists, tables, quotes and links, with a toolbar at the top, a selection toolbar, and a slash menu (type `/`). You can also type the Markdown itself (`## `, `- [ ] `, `**bold**`) and it turns into the page as you go. The menus follow the interface language (English, French, German).
+- **The Source tab** shows and edits the exact text (CodeMirror, as for other text files), and you can move between the two at any time. The file is saved back with its own line endings and byte-order mark, and a YAML front matter block at the top is kept as it is (the page never sees it). Crepe writes Markdown in its own habits (`*` for bullets, `**` for bold), so a file written another way comes back tidied where it was edited; the Source tab shows what will be saved. Save, Save as copy and Download work as in the text editor; closing with changes asks first.
+- **New.** A **New** button in the bar (and in the empty-space menu of a folder, a folder's menu, and Ctrl+K) writes a new Markdown file: you give it a name (the record's free name, "Note.md", "Note 2.md"…), write it, and Save puts it in the selected record, or in a record of its own, named after it, when none is selected. Nothing is uploaded before Save, so closing the editor leaves nothing behind.
+- **PDF.** The editor's **PDF** button makes a PDF of the page with pdfmake (text stays text: selectable and searchable; A4, or Letter in the US and Canada; page numbers; headings, lists, tables, code blocks, quotes, links). **Download the PDF** saves it on your computer. **Save the PDF in the record…** uploads it as a new file next to the Markdown file's record: in the column chosen under **Columns and options → Exports**, or, when none is chosen and the table has several Attachments columns, in the one you pick in a dialog. If a PDF of the same name is already there, you choose between replacing it (Undo brings the old one back) and keeping both.
+
+What the PDF leaves out: pictures (shown as their description in brackets, since a Markdown file's pictures are paths, not data), raw HTML (its text only), and characters the fonts lack (emoji, Chinese, Japanese, Korean). The fonts are Roboto and Courier.
+
+Under the hood: Crepe (762 kB) and pdfmake with its fonts (1.7 MB) are separate files in `vendor/`, fetched the first time a Markdown file is opened or exported and never before, so nothing changes for a widget that does neither. They are built by `scripts/build-crepe.mjs` and `scripts/build-pdfmake.mjs` (the output is committed, like pdf.js), which also write the licence texts. Everything else is new files (`src/views/mdeditor.js`, `src/media/mdpdf.js`, `src/model/mdpdf.js`, `src/model/mdfile.js`); `main.js` only gains the wiring. Two new test files (`tests/mdfile.test.mjs`, `tests/mdpdf.test.mjs`, 38 checks).
+
+Checked in the demo, from source: a Markdown file opens as a page, an edit shows "not saved", the Source tab shows the text, the PDF downloads and is correct, a new file is written and saved into a record, and the PDF is saved into a record's column (with the column dialog, and the replace or keep both question on a second export). Not yet checked in real Grist.
+
 ## 1.23.0
 
 **The search compares more kinds of text as the same.** A reader on the Grist forum asked whether the search normalises text before it compares, or compares the extracted strings as they are. It has always folded accents and capitals on both sides (what you type, and the names, fields and file text it is held against), so an é typed as one character and an e with a separate accent were already the same, and `strasse` found Straße. Some text still slipped through, and it does so no longer:
