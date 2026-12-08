@@ -1124,3 +1124,12 @@ select.gs-pe__field { padding: 0 2px; }
   .gs-md__sheet { border-radius: 0; }
   .gs-md__sheet .milkdown .ProseMirror { padding: 18px 16px 56px; }
 }
+
+/* Choosing a picture for a Markdown file */
+.gs-imgpick__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; max-height: 340px; overflow: auto; padding: 2px; }
+.gs-imgpick__item { display: flex; flex-direction: column; gap: 3px; align-items: stretch; text-align: left; padding: 6px; border: 1px solid var(--gs-line); border-radius: 8px; background: transparent; color: inherit; cursor: pointer; font: inherit; }
+.gs-imgpick__item:hover, .gs-imgpick__item:focus-visible { border-color: var(--gs-accent, #4f8cff); outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--gs-accent, #4f8cff) 35%, transparent); }
+.gs-imgpick__thumb { display: grid; place-items: center; aspect-ratio: 4 / 3; background: color-mix(in srgb, currentColor 6%, transparent); border-radius: 5px; overflow: hidden; }
+.gs-imgpick__thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.gs-imgpick__name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gs-imgpick__where { font-size: 11px; opacity: .65; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

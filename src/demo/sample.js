@@ -101,6 +101,7 @@ export function demoSource(meta, openPdf) {
       return readHead(await fetch(url(file), { signal: ctrl.signal }), n, () => ctrl.abort());
     },
     openPdf,
+    attachmentBase: async () => 'https://demo.invalid/o/docs/api/docs/DEMODOC',
     async upload(files, { onProgress = null } = {}) {
       const ids = [];
       for (const f of files) {

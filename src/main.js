@@ -9,7 +9,7 @@ import { el, clear } from './core/util.js';
 import { VERSION } from './version.js';
 import { start, accessLevel, selectedTableId, gristCulture, setOptions, moveCursor, apply, undo as gristUndo, redo as gristRedo, linkingInfo, fetchRows } from './grist/connect.js';
 import { droppedFiles } from './media/dropwalk.js';
-import { fileUrl, archiveUrl, fileBlob, fileHead, uploadFiles, dropTokens, docUrl, storageInfo, freeUnusedFiles } from './grist/files.js';
+import { attachmentBase, fileUrl, archiveUrl, fileBlob, fileHead, uploadFiles, dropTokens, docUrl, storageInfo, freeUnusedFiles } from './grist/files.js';
 import { loadColumns, loadFileMeta, loadAttachmentRows, loadLabels, loadOwnSection, forgetMeta, loadLocations } from './data/live.js';
 import { resolveRoles, toStored, detectRoles } from './model/roles.js';
 import { buildGallery, metaFromRows, visibleFiles, visibleRecords, groupCounts, sortFiles, matcher, listSortFor, coverOf } from './model/files.js';
@@ -24,6 +24,8 @@ import { buildIndex, cellLink } from './model/locations.js';
 import { exportPaths, safeName } from './model/names.js';
 import { extOf, baseOf, sizeText, typeLabel } from './model/kinds.js';
 import { isMarkdown, starterText, uniqueName } from './model/mdfile.js';
+import { attachmentLink, attachmentIdOf, pastedName, isDataUrl } from './model/mdimage.js';
+import { chooseImage } from './ui/imagepick.js';
 import { readOptions, writeOptions, readView, writeView } from './model/settings.js';
 import { createThumbs } from './media/thumbs.js';
 import { openPdf } from './media/pdf.js';
@@ -111,6 +113,7 @@ const liveSource = {
   blob: (file, o = {}) => fileBlob(file.attId, o),
   openPdf,
   upload: (files, o) => uploadFiles(files, o),
+  attachmentBase: () => attachmentBase(),
 };
 
 // ---- who may write ------------------------------------------------------------------------------------
@@ -487,7 +490,63 @@ const pdfColumns = () => S.columns.filter((c) => c.kind === 'Attachments' && !c.
 function pdfExportOptions(f) {
   const cols = pdfColumns();
   const why = !canEdit() ? readOnlyWhy() : !cols.length ? t('This table has no Attachments column to put a PDF in.') : null;
-  return { canAttachPdf: !why, attachWhy: why, onExportPdf: (blob, o) => exportedPdf(f, blob, o) };
+  return { canAttachPdf: !why, attachWhy: why, onExportPdf: (blob, o) => exportedPdf(f, blob, o), images: imageOptions(f) };
+}
+
+// ---- pictures in a Markdown file ---------------------------------------------------------------------
+// A picture is a link to an attachment of the document (model/mdimage.js). Pasting one sends it to the record of the file at
+// once; the page shows a link of ours by fetching the attachment with the widget's own token, since the bare address needs
+// a session the widget's frame does not have; the PDF takes the bytes the same way.
+const shownImages = new Map();   // attachment id -> object URL
+async function attachmentBlobOf(src) {
+  const id = attachmentIdOf(src, await source.attachmentBase().catch(() => null));
+  return id == null ? null : source.blob({ attId: id, name: '' }).catch(() => null);
+}
+function imageOptions(f) {
+  const cols = pdfColumns();
+  return {
+    async display(src) {
+      const id = attachmentIdOf(src, await source.attachmentBase().catch(() => null));
+      if (id == null) return src;
+      if (!shownImages.has(id)) { const b = await source.blob({ attId: id, name: '' }).catch(() => null); if (!b) return src; shownImages.set(id, URL.createObjectURL(b)); }
+      return shownImages.get(id);
+    },
+    async bytes(src) {
+      if (isDataUrl(src)) return (await fetch(src)).blob();
+      const own = await attachmentBlobOf(src);
+      if (own) return own;
+      try { const r = await fetch(src); return r.ok ? r.blob() : null; } catch { return null; }   // another site: only when it allows it
+    },
+    pick: !(S.gallery?.files || []).length && !cols.length ? null : async () => {
+      const seen = new Set();
+      const mine = (S.gallery?.files || []).filter((x) => x.kind === 'image');
+      const candidates = [...mine.filter((x) => x.rowId === f.rowId), ...mine.filter((x) => x.rowId !== f.rowId)]
+        .filter((x) => !seen.has(x.attId) && seen.add(x.attId))
+        .map((x) => ({ key: x.key, name: x.name, where: x.rowId === f.rowId ? '' : x.recordTitle, file: x, url: () => source.url(x, { inline: true }) }));
+      const r = await chooseImage(shell, { title: t('Insert a picture'), candidates });
+      if (!r) return null;
+      if (r.file) return uploadedImage(f, r.file);
+      const x = r.picked.file;
+      return { src: attachmentLink(await source.attachmentBase(), { attId: x.attId, rowId: x.rowId, colId: x.col, tableId: S.tableId, name: x.name }), alt: baseOf(x.name) };
+    },
+    upload: canEdit() ? (file) => uploadedImage(f, file) : null,
+  };
+}
+/** A picture file into the record of `f` (the column from Columns and options, or asked), and its link. null when cancelled. */
+async function uploadedImage(f, file) {
+  if (!canEdit()) throw new Error(readOnlyWhy());
+  if (f.rowId == null || !rowOf(f.rowId)) throw new Error(t('Save the file first: a picture goes into the record of the file.'));
+  const col = await chooseColumn(pdfColumns(), { saved: S.settings.export?.imageColumn, first: f.col,
+    title: t('Which column should the picture go in?'), body: t('You can choose one for good in Columns and options.') });
+  if (!col) return null;
+  const name = pastedName(file);
+  let blob = file;
+  if (S.settings.upload.shrink) blob = await shrinkPhoto(file, S.settings.upload.maxSide).catch(() => file);
+  const id = await uploadOne(blob, name);
+  if (id == null) throw new Error(t('The picture could not be uploaded.'));
+  const ok = await write(addFilesActions(S.tableId, f.rowId, col.id, cellOf(f.rowId, col.id), [id]), t('Added “{name}” to the record.', { name }));
+  if (!ok) throw new Error(t('The picture could not be added to the record.'));
+  return { src: attachmentLink(await source.attachmentBase(), { attId: id, rowId: f.rowId, colId: col.id, tableId: S.tableId, name }), alt: baseOf(name) };
 }
 
 /** Ask which Attachments column a file goes in, unless the settings name one or there is only one. null when cancelled. */

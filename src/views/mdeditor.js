@@ -36,16 +36,26 @@ function loadCrepe() {
 }
 
 /** The menus of the editor in the interface's language. */
-function crepeConfigs() {
+const IMAGE_ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-9 9"/></svg>';
+/** images: the pictures' side of the widget (see openMarkdownEditor); pick: asks the person for a picture of the record and puts it in. */
+function crepeConfigs(images, pick) {
   const h = (n) => t('Heading {n}', { n });
+  const noUpload = () => Promise.reject(new Error(t('You cannot add pictures here; link one by its web address.')));
   return {
+    imageBlock: {
+      proxyDomURL: (url) => (images?.display ? images.display(url) : url),
+      onUpload: images?.upload ? async (file) => { const r = await images.upload(file); if (!r) throw new Error(t('Cancelled.')); return r.src; } : noUpload,
+      blockUploadButton: t('Upload a picture'), blockUploadPlaceholderText: t('or paste a link'), blockCaptionPlaceholderText: t('Write a caption'), blockConfirmButton: t('Confirm'),
+      inlineUploadButton: t('Upload'), inlineUploadPlaceholderText: t('or paste a link'),
+    },
     placeholder: { text: t('Write here, or type / for blocks') },
     toolbar: { boldLabel: t('Bold'), italicLabel: t('Italic'), strikethroughLabel: t('Strikethrough'), codeLabel: t('Code'), linkLabel: t('Link') },
     topBar: { headingOptions: [{ label: t('Paragraph'), level: null }, ...[1, 2, 3, 4, 5, 6].map((n) => ({ label: h(n), level: n }))] },
     blockEdit: {
       textGroup: { label: t('Text'), text: { label: t('Paragraph') }, h1: { label: h(1) }, h2: { label: h(2) }, h3: { label: h(3) }, h4: { label: h(4) }, h5: { label: h(5) }, h6: { label: h(6) }, quote: { label: t('Quote') }, divider: { label: t('Divider') } },
       listGroup: { label: t('List'), bulletList: { label: t('Bullet list') }, orderedList: { label: t('Numbered list') }, taskList: { label: t('Task list') } },
-      advancedGroup: { label: t('Advanced'), image: null, codeBlock: { label: t('Code block') }, table: { label: t('Table') }, math: null },
+      buildMenu: (b) => { if (pick) b.getGroup('advanced').addItem('record-image', { label: t('Picture from the record'), icon: IMAGE_ICON, onRun: (ctx) => { pick(ctx); } }); },
+      advancedGroup: { label: t('Advanced'), image: { label: t('Picture (link or upload)') }, codeBlock: { label: t('Code block') }, table: { label: t('Table') }, math: null },
     },
   };
 }
@@ -54,6 +64,8 @@ function crepeConfigs() {
  * @param o {file: {name, ext, size, ...}, source: {blob(file)}, canSave, canCopy, culture,
  *   isNew: a file that does not exist yet (initialText is its text; saving makes it),
  *   canAttachPdf, attachWhy: whether the PDF can be saved into the record, and why not,
+ *   images: {upload(file) -> {src, alt} | null (sends a picture to the record, throws why not), pick() -> {src, alt} | null,
+ *     display(src) -> the address to show the picture at, bytes(src) -> Blob | null (for the PDF)} (any may be missing),
  *   onSave(blob, {mode: 'replace' | 'copy' | 'download' | 'new', name, pause(on)}) -> Promise<bool>,
  *   onExportPdf(blob, {mode: 'download' | 'attach', name, pause(on)}) -> Promise<bool>}
  */
@@ -117,7 +129,7 @@ export async function openMarkdownEditor(host, o) {
 
   // ---- the page (Crepe) ----
   try {
-    crepe = lib.createEditor({ root: visualHost, defaultValue: body0, configs: crepeConfigs(), onChange: () => scheduleStatus() });
+    crepe = lib.createEditor({ root: visualHost, defaultValue: body0, configs: crepeConfigs(o.images, o.images?.pick ? (ctx) => pickPicture(ctx) : null), onChange: () => scheduleStatus() });
     await crepe.create();
   } catch (e) {
     wait.textContent = t('The editor could not open this file: {why}', { why: String(e?.message || e) });
@@ -216,9 +228,12 @@ export async function openMarkdownEditor(host, o) {
     const busy = busyBox(t('Making the PDF…'));
     try {
       const name = pdfNameOf(f.name);
-      const blob = await markdownToPdf(textNow().slice(front.length), { title: baseOf(f.name), culture: o.culture });
+      const blob = await markdownToPdf(textNow().slice(front.length), { title: baseOf(f.name), culture: o.culture, loadImage: o.images?.bytes });
       const done = await o.onExportPdf(blob, { mode: how, name, pause: (on) => { busy.hidden = on; } });
-      if (done) flash(how === 'download' ? t('The PDF “{name}” was downloaded.', { name }) : t('The PDF “{name}” was added to the record.', { name }));
+      if (done) {
+        const base = how === 'download' ? t('The PDF “{name}” was downloaded.', { name }) : t('The PDF “{name}” was added to the record.', { name });
+        flash(blob.missing ? `${base} ${tn(blob.missing, '{n} picture could not be read and is shown by its description.', '{n} pictures could not be read and are shown by their description.')}` : base);
+      }
     } catch (e) { flash(t('The PDF could not be made: {why}', { why: String(e?.message || e) })); }
     busy.remove();
   }
@@ -240,16 +255,31 @@ export async function openMarkdownEditor(host, o) {
     try { await crepe.destroy(); } catch { /* already gone */ }
     view?.destroy(); release(); root.remove();
   }
-  // A picture pasted or dropped as a file would become a temporary address (blob:) that is dead after a reload, and the file
-  // has no place to live: say so, and leave the text alone.
-  const refuse = (e) => {
-    const files = [...((e.clipboardData || e.dataTransfer)?.files || [])];
-    if (!files.some((x) => /^image\//.test(x.type))) return;
+  // ---- pictures ----
+  // A picture is a link in the text. One pasted or dropped as a file is sent to the record at once (o.images.upload) and
+  // its link written where the cursor is; without a record to send it to, it is refused rather than left as a temporary address.
+  function place({ src, alt = '' }, inSource) {
+    if (inSource && view) { view.dispatch(view.state.replaceSelection(`![${alt}](${src})`)); view.focus(); }
+    else lib.insertImage(crepe, { src, alt });
+    scheduleStatus();
+  }
+  async function pickPicture(ctx) {
+    if (ctx) lib.clearBlock(ctx);   // the "/…" typed to open the menu
+    try { const r = await o.images.pick(); if (r) place(r, false); } catch (e) { flash(String(e?.message || e)); }
+  }
+  const takePictures = async (e) => {
+    const files = [...((e.clipboardData || e.dataTransfer)?.files || [])].filter((x) => /^image\//.test(x.type));
+    if (!files.length) return;
     e.preventDefault(); e.stopPropagation();
-    flash(t('Pictures cannot be stored in a Markdown file. Link one by its web address instead.'));
+    if (!o.images?.upload) { flash(t('You cannot add pictures here; link one by its web address.')); return; }
+    const inSource = !!e.target.closest?.('.cm-editor');
+    for (const file of files) {
+      try { const r = await o.images.upload(file); if (r) place(r, inSource); }
+      catch (err) { flash(String(err?.message || err)); }
+    }
   };
-  root.addEventListener('paste', refuse, true);
-  root.addEventListener('drop', refuse, true);
+  root.addEventListener('paste', takePictures, true);
+  root.addEventListener('drop', takePictures, true);
   // Escape closes, unless something inside used it first (a menu, Crepe's link box, CodeMirror's search panel).
   root.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !e.defaultPrevented && !e.target.closest('.cm-panels, .gs-dialog, .gs-menu, .milkdown [data-show="true"], .milkdown input')) { e.preventDefault(); close(); }

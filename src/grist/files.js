@@ -78,6 +78,9 @@ export async function freeUnusedFiles() {
   return { ok: true };
 }
 
+/** The document's API address (…/api/docs/{docId}): what a link to one of its attachments starts with. */
+export async function attachmentBase() { return (await token('ro')).baseUrl; }
+
 /** Forget the tokens, so the next request asks Grist for new ones (after an error). */
 export function dropTokens() { tokens.ro = null; tokens.rw = null; }
 

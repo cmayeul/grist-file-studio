@@ -44,6 +44,19 @@ eq('title given wins', buildDocument(lex('# Hello'), { title: 'Mine' }).info.tit
 eq('first heading', [firstHeading(lex('text\n\n## Two\n')), firstHeading(lex('text'))], ['Two', null]);
 eq('footer numbers the pages', d.footer(2, 5).text, '2 / 5');
 
+// pictures
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const withImg = (src, im) => buildDocument(lex(`avant ![logo](${src}) après\n`), { images: new Map(im ? [[src, im]] : []) }).content;
+const shown = withImg('a.png', { src: PNG, w: 400, h: 200 });
+eq('a picture read is cut out as a block between the text', shown.map((n) => (n.image ? 'image' : 'text')), ['text', 'image', 'text']);
+eq('natural size at 96 dpi', shown[1].width, 300);
+eq('wide pictures fit the text', Math.round(withImg('b.png', { src: PNG, w: 4000, h: 100 })[1].width * 100), Math.round((595.28 - 112) * 100));
+eq('tall pictures are kept to most of a page', withImg('c.png', { src: PNG, w: 600, h: 4000 })[1].width < 90, true);
+eq('a picture not read stays its description', withImg('d.png', null).map((n) => (n.image ? 'image' : 'text')), ['text']);
+eq('buildDocument forgets the pictures of the last one', buildDocument(lex('![x](a.png)'), {}).content[0].text.some?.((r) => r.text === '[x]'), true);
+const pdfWithImage = await markdownToPdf('# Image\n\n![pixel](px.png)\n', { loadImage: async () => null });
+eq('a picture that cannot be loaded is counted', pdfWithImage.missing, 1);
+
 // a real PDF
 const md = '# Rapport\n\nAccents : é è ê à ç œ « guillemets ».\n\n- [x] fait\n- à faire\n\n| Pièce | État |\n|---|---|\n| Cuisine | bon |\n\n```\nlet a = 1;\n```\n';
 const blob = await markdownToPdf(md, { title: 'Rapport', culture: 'fr-FR' });

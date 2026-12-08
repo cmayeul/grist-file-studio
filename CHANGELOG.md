@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.25.0
+
+Pictures in Markdown files:
+
+- **Paste or drop a picture** in the editor: it is uploaded into the record of the file (column: Columns and options → Exports → *Column for pictures*, or asked) and linked by Grist's attachment address. The editor shows it by reading the attachment with the widget's token.
+- **Slash menu**: *Picture from the record* (small pictures to click, or a file from the computer) and *Picture (link or upload)* (web address or upload), Crepe's own image block.
+- **PDF**: pictures are drawn into the PDF (JPEG or PNG, at most 1600 px), whatever their link; one that cannot be read is shown by its description and counted in the message.
+- A new file with no record cannot take a picture until it is saved.
+
 ## 1.24.2
 
 - **Pasting or dropping a picture in the Markdown editor.** A screenshot pasted into the editor was added to the record as a separate file by the widget's own paste, and the editor itself would have written a temporary `blob:` address into the text, dead after a reload. Both are stopped: the editor says that pictures cannot be stored in a Markdown file and leaves the text alone. A picture copied from a web page with its address (HTML) is kept as a link; one that arrives as embedded data (`data:`) is written into the file as it is, which makes the file large.

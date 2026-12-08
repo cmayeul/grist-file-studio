@@ -3,9 +3,9 @@
 // (tests/mdpdf.test.mjs). media/mdpdf.js lexes, calls this and has pdfmake draw the pages.
 //
 // What is drawn: headings, paragraphs, bold, italic, strikethrough, inline code, links, ordered, bullet and task
-// lists (nested), tables with their alignment, code blocks, block quotes and rules. Pictures are shown by their
-// description in brackets (a Markdown file's pictures are paths and addresses, not data), raw HTML as its text,
-// and a character the fonts lack (an emoji) as nothing.
+// lists (nested), tables with their alignment, code blocks, block quotes and rules. Pictures are drawn when the caller
+// gives their data, else shown by their description in brackets (a Markdown file's pictures are addresses, not data), raw HTML as its text,
+// and a character the fonts lack (an emoji) as nothing. A picture the caller could read (see `images`) is drawn in the page.
 
 import { defaultPage } from './report.js';
 
@@ -13,6 +13,10 @@ export const PAGES = { a4: { name: 'A4', w: 595.28, h: 841.89 }, letter: { name:
 const MARGIN = { left: 56, right: 56, top: 56, bottom: 64 };
 const GREY = '#6b7280', RULE = '#d1d5db', CODE_BG = '#f3f4f6', LINK = '#1d4ed8';
 const HEADING_SIZE = { 1: 22, 2: 17, 3: 14, 4: 12, 5: 11, 6: 10.5 };
+
+// The pictures of the document being built, address -> {src: data address, w, h} (set by buildDocument; a build is synchronous).
+let IMAGES = new Map();
+const MAX_IMAGE_HEIGHT = 520;
 
 const SAFE_LINK = /^(https?:|mailto:|tel:)/i;
 const stripTags = (s) => String(s ?? '').replace(/<!--[\s\S]*?-->/g, '').replace(/<\/?[a-z][^>]*>/gi, '');
@@ -46,6 +50,12 @@ export function inlineRuns(tokens, st = {}) {
   return out;
 }
 
+/** A picture as a block of its own: its natural size at 96 dpi, no wider than the text and no taller than most of a page. */
+function imageNode(im, width) {
+  const w = im.w * 0.75, h = im.h * 0.75;
+  const k = Math.min(1, width / w, MAX_IMAGE_HEIGHT / h);
+  return { image: im.src, width: Math.max(1, w * k), margin: [0, 4, 0, 10] };
+}
 /** Runs as a pdfmake text node; an empty paragraph keeps its height. */
 const textNode = (tokens, extra = {}) => { const runs = inlineRuns(tokens); return { text: runs.length ? runs : ' ', ...extra }; };
 
@@ -91,14 +101,31 @@ function list(tk, width) {
   return { ...node, margin: [0, 0, 0, 8] };
 }
 
+/**
+ * A paragraph's nodes: its text, with every picture that could be read cut out as a block of its own where it stands (pdfmake
+ * cannot put a picture inside a line of text). A picture that could not be read stays in the text as its description.
+ */
+function withPictures(tokens, width, tight) {
+  const extra = tight ? {} : { margin: [0, 0, 0, 8] };
+  const list = tokens || [];
+  const shown = (tk) => tk.type === 'image' && IMAGES.has(tk.href);
+  if (!list.some(shown)) return [textNode(list, extra)];
+  const out = [];
+  let run = [];
+  const flush = () => { if (inlineRuns(run).some((r) => String(r.text).trim())) out.push(textNode(run, { margin: [0, 0, 0, 4] })); run = []; };
+  for (const tk of list) { if (shown(tk)) { flush(); out.push(imageNode(IMAGES.get(tk.href), width)); } else run.push(tk); }
+  flush();
+  return out;
+}
+
 /** Block tokens as pdfmake nodes. `tight` drops the paragraph margins (inside a list item). */
 export function blocks(tokens, width, tight = false) {
   const out = [];
   for (const tk of tokens || []) {
     switch (tk.type) {
       case 'heading': out.push({ ...textNode(tk.tokens), style: `h${Math.min(6, Math.max(1, tk.depth))}`, headlineLevel: tk.depth, tocItem: false }); break;
-      case 'paragraph': out.push(textNode(tk.tokens, tight ? {} : { margin: [0, 0, 0, 8] })); break;
-      case 'text': out.push(textNode(tk.tokens || [{ type: 'text', text: tk.text }], tight ? {} : { margin: [0, 0, 0, 8] })); break;
+      case 'paragraph': out.push(...withPictures(tk.tokens, width, tight)); break;
+      case 'text': out.push(...withPictures(tk.tokens || [{ type: 'text', text: tk.text }], width, tight)); break;
       case 'list': out.push(list(tk, width)); break;
       case 'table': out.push(table(tk)); break;
       case 'code': out.push(codeBlock(tk, width)); break;
@@ -119,9 +146,11 @@ export function firstHeading(tokens) {
 
 /**
  * @param tokens marked's lexer output
- * @param o {title: the document's title (PDF properties), culture: for the paper (A4, Letter in the US and Canada), page: 'a4' | 'letter', author}
+ * @param o {title: the document's title (PDF properties), culture: for the paper (A4, Letter in the US and Canada), page: 'a4' | 'letter', author,
+ *   images: Map of address -> {src: data address (JPEG or PNG), w, h} of the pictures that were read; the others are shown by their description}
  */
-export function buildDocument(tokens, { title = '', culture = '', page = null, author = '' } = {}) {
+export function buildDocument(tokens, { title = '', culture = '', page = null, author = '', images = null } = {}) {
+  IMAGES = images instanceof Map ? images : new Map();
   const size = PAGES[page] || PAGES[defaultPage(culture)] || PAGES.a4;
   const width = size.w - MARGIN.left - MARGIN.right;
   const styles = {};
