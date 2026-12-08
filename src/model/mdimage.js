@@ -48,3 +48,14 @@ export function imageSources(tokens) {
   walk(tokens);
   return [...out];
 }
+
+/** The size an SVG says it has: its width and height, else its viewBox; null when it says none. */
+export function svgSize(text) {
+  const tag = /<svg\b[^>]*>/i.exec(String(text || ''))?.[0];
+  if (!tag) return null;
+  const num = (name) => { const m = new RegExp(`\\s${name}\\s*=\\s*["']\\s*([\\d.]+)\\s*(px|pt)?\\s*["']`, 'i').exec(tag); return m ? Number(m[1]) * (m[2] === 'pt' ? 4 / 3 : 1) : null; };
+  const w = num('width'), h = num('height');
+  if (w > 0 && h > 0) return { w, h };
+  const vb = /\sviewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)\s*["']/i.exec(tag);
+  return vb && Number(vb[1]) > 0 && Number(vb[2]) > 0 ? { w: Number(vb[1]), h: Number(vb[2]) } : null;
+}

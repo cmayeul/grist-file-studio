@@ -17,23 +17,7 @@ import { markdownToPdf } from '../media/mdpdf.js';
 import { baseOf, mimeOf } from '../model/kinds.js';
 import { splitFrontMatter, pdfNameOf, wordCount } from '../model/mdfile.js';
 import { t, tn } from '../i18n/index.js';
-
-let crepeP = null;
-/** The vendored Crepe bundle and its stylesheet. The stylesheet is waited for, so the page never shows unstyled. */
-function loadCrepe() {
-  if (!crepeP) {
-    const base = document.baseURI;
-    const css = new Promise((resolve) => {
-      if (document.querySelector('link[data-gs-crepe]')) { resolve(); return; }
-      const link = el('link', { rel: 'stylesheet', href: new URL('vendor/crepe/crepe.css', base).href, dataset: { gsCrepe: '1' } });
-      link.onload = link.onerror = () => resolve();   // a missing stylesheet is ugly, not fatal
-      document.head.append(link);
-    });
-    crepeP = Promise.all([import(/* @vite-ignore */ new URL('vendor/crepe/crepe.mjs', base).href), css]).then(([lib]) => lib);
-    crepeP.catch(() => { crepeP = null; });
-  }
-  return crepeP;
-}
+import { loadCrepe } from './crepeload.js';
 
 /** The menus of the editor in the interface's language. */
 const IMAGE_ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-9 9"/></svg>';
@@ -112,13 +96,20 @@ export async function openMarkdownEditor(host, o) {
   ]);
   const undoBtn = barBtn('undo', t('Undo (Ctrl+Z)'), () => (mode === 'source' ? CM.undo(view) : lib.undo(crepe)));
   const redoBtn = barBtn('redo', t('Redo (Ctrl+Y)'), () => (mode === 'source' ? CM.redo(view) : lib.redo(crepe)));
-  const pdfBtn = el('button', { type: 'button', class: 'gs-btn', 'aria-haspopup': 'menu', title: t('Make a PDF of this page'), onclick: () => pdfMenu() }, [icon('download'), t('PDF'), icon('chevron')]);
-  const saveBtn = el('button', { type: 'button', class: 'gs-btn gs-btn--primary gs-ed__save', 'aria-haspopup': 'menu', onclick: () => saveMenu() }, [t('Save'), icon('chevron')]);
+  /** A button with its menu beside it: the label does the usual thing at once, the arrow opens the other ways. */
+  const split = ({ label, ic, primary, title, moreTitle, onMain, onMore, cls = '' }) => {
+    const main = el('button', { type: 'button', class: 'gs-btn gs-split__main' + (primary ? ' gs-btn--primary' : ''), title, onclick: () => onMain() }, [ic ? icon(ic) : null, label]);
+    const more = el('button', { type: 'button', class: 'gs-btn gs-split__more' + (primary ? ' gs-btn--primary' : ''), 'aria-haspopup': 'menu', title: moreTitle, 'aria-label': moreTitle, onclick: () => onMore(box) }, [icon('chevron')]);
+    const box = el('div', { class: 'gs-split ' + cls }, [main, more]);
+    return box;
+  };
+  const pdfBtn = split({ label: t('PDF'), ic: 'download', title: o.canAttachPdf ? t('Save a PDF of this page in the record') : t('Download a PDF of this page'), moreTitle: t('Other ways to make a PDF'),
+    onMain: () => exportPdf(o.canAttachPdf ? 'attach' : 'download'), onMore: (a) => pdfMenu(a) });
+  const saveBtn = split({ label: t('Save'), primary: true, cls: 'gs-ed__save', title: t('Save (Ctrl+S)'), moreTitle: t('Other ways to save'), onMain: () => save(defaultMode()), onMore: (a) => saveMenu(a) });
   const bar = el('div', { class: 'gs-lb__bar' }, [
-    barBtn('close', t('Close without saving (Esc)'), () => close()),
     el('span', { class: 'gs-ed__title' }, [o.isNew ? t('New file') : t('Editing'), ' ', el('span', { class: 'gs-lb__name', text: f.name })]),
     status,
-    el('div', { class: 'gs-lb__tools' }, [modeSeg, undoBtn, redoBtn, el('span', { class: 'gs-lb__sep' }), pdfBtn, saveBtn]),
+    el('div', { class: 'gs-lb__tools' }, [modeSeg, undoBtn, redoBtn, el('span', { class: 'gs-lb__sep' }), pdfBtn, saveBtn, el('span', { class: 'gs-lb__sep' }), barBtn('close', t('Close without saving (Esc)'), () => close())]),
   ]);
   const notes = [];
   if (converted) notes.push(t('This file was not UTF-8. It is shown as Windows text and will be saved as UTF-8.'));
@@ -208,15 +199,15 @@ export async function openMarkdownEditor(host, o) {
       if (done) { baseline = bodyNow(); close(true); }
     } catch (e) { busy.remove(); flash(t('Not saved: {why}', { why: String(e?.message || e) })); }
   }
-  function saveMenu() {
+  function saveMenu(anchor) {
     if (o.isNew) {
-      openMenu(root, saveBtn, [
+      openMenu(root, anchor || saveBtn, [
         [t('Save in the record'), () => save('new'), { disabled: !o.canSave, hint: o.canSave ? t('The file is added to the record') : t('You cannot add files here; download it') }],
         [t('Download'), () => save('download'), { hint: t('Only to your computer; the document stays as it is') }],
       ]);
       return;
     }
-    openMenu(root, saveBtn, [
+    openMenu(root, anchor || saveBtn, [
       [t('Save'), () => save('replace'), { disabled: !o.canSave, hint: o.canSave ? t('The edited file takes the original’s place') : t('You cannot change this file here; save a copy or download it') }],
       [t('Save as copy'), () => save('copy'), { disabled: !o.canCopy, hint: t('Next to the original, which stays as it is') }],
       [t('Download'), () => save('download'), { hint: t('Only to your computer; the document stays as it is') }],
@@ -237,8 +228,8 @@ export async function openMarkdownEditor(host, o) {
     } catch (e) { flash(t('The PDF could not be made: {why}', { why: String(e?.message || e) })); }
     busy.remove();
   }
-  function pdfMenu() {
-    openMenu(root, pdfBtn, [
+  function pdfMenu(anchor) {
+    openMenu(root, anchor || pdfBtn, [
       [t('Download the PDF'), () => exportPdf('download'), { hint: t('Only to your computer') }],
       [t('Save the PDF in the record…'), () => exportPdf('attach'), { disabled: !o.canAttachPdf, hint: o.canAttachPdf ? t('As a new file in an Attachments column of this record') : o.attachWhy || '' }],
     ]);

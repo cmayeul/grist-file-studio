@@ -41,7 +41,12 @@ export function inlineRuns(tokens, st = {}) {
         out.push(...(inner.length ? inner : [{ ...st, text: href }]));
         break;
       }
-      case 'image': out.push({ ...st, text: `[${tk.text || tk.title || 'image'}]`, italics: true, color: GREY }); break;
+      case 'image': {   // a picture that could not be drawn: its description (a link when the address is a web address) and the address
+        const href = String(tk.href || '');
+        out.push({ ...st, text: tk.text || tk.title || 'image', ...(SAFE_LINK.test(href) ? { color: LINK, decoration: 'underline', link: href } : { italics: true, color: GREY }) });
+        if (href && !/^data:/i.test(href)) out.push({ ...st, text: ` (${href})`, fontSize: 8, color: GREY, italics: false, decoration: undefined, link: undefined });
+        break;
+      }
       case 'html': { const s = stripTags(tk.text); if (s) out.push({ ...st, text: s }); break; }
       case 'checkbox': break;   // the list item draws it
       default: if (tk.tokens && tk.type !== 'text') out.push(...inlineRuns(tk.tokens, st)); else if (tk.text != null && tk.text !== '') out.push({ ...st, text: tk.text });

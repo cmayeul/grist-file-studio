@@ -24,20 +24,23 @@ import { clearTextInCurrentBlockCommand } from '@milkdown/kit/preset/commonmark'
 import { imageBlockSchema } from '@milkdown/kit/component/image-block';
 
 /**
- * @param o {root: Element, defaultValue: string, labels: object (feature configs: texts of the menus), onChange(markdown)}
+ * @param o {root: Element, defaultValue: string, labels: object (feature configs: texts of the menus), onChange(markdown), preview: read-only page without menus}
  * @returns the CrepeBuilder, created: await it with .create() first
  */
-export function createEditor({ root, defaultValue = '', configs = {}, onChange = null }) {
+export function createEditor({ root, defaultValue = '', configs = {}, onChange = null, preview = false }) {
   const c = new CrepeBuilder({ root, defaultValue });
   c.addFeature(listItem, configs.listItem)
-    .addFeature(cursor, configs.cursor)
-    .addFeature(linkTooltip, configs.linkTooltip)
-    .addFeature(placeholder, configs.placeholder)
     .addFeature(table, configs.table)
-    .addFeature(imageBlock, configs.imageBlock)
-    .addFeature(blockEdit, configs.blockEdit)
-    .addFeature(toolbar, configs.toolbar)
-    .addFeature(topBar, configs.topBar);
+    .addFeature(imageBlock, configs.imageBlock);
+  // a preview only shows the page: no menus, toolbars or cursor to type with
+  if (!preview) {
+    c.addFeature(cursor, configs.cursor)
+      .addFeature(linkTooltip, configs.linkTooltip)
+      .addFeature(placeholder, configs.placeholder)
+      .addFeature(blockEdit, configs.blockEdit)
+      .addFeature(toolbar, configs.toolbar)
+      .addFeature(topBar, configs.topBar);
+  }
   if (onChange) c.on((l) => l.markdownUpdated((_ctx, md) => onChange(md)));
   return c;
 }

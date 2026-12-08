@@ -321,6 +321,7 @@ export function parseDelimited(text, sep = ',', max = 2000) {
 }
 
 function textView(host, file, { source, signal, onDownload }) {
+  let md = null;
   const wait = loading(host, t('Loading'));
   source.blob(file, { signal }).then(async (blob) => {
     if (signal.aborted) return;
@@ -336,6 +337,13 @@ function textView(host, file, { source, signal, onDownload }) {
         el('thead', {}, [el('tr', {}, (rows[0] || []).map((h) => el('th', { text: h })))]),
         el('tbody', {}, rows.slice(1).map((r) => el('tr', {}, r.map((c) => el('td', { class: num.test(c.trim()) && c.trim() ? 'is-num' : null, text: c, title: c.length > 40 ? c : null }))))),
       ])]));
+    } else if (/^(md|markdown)$/i.test(file.ext) && !cut) {
+      // a Markdown file is shown as the page it makes; the raw text only if the page cannot be made
+      try {
+        const { showMarkdown } = await import('./mdpreview.js');
+        if (signal.aborted) return;
+        md = await showMarkdown(host, text, { source, signal });
+      } catch { host.append(el('pre', { class: 'gs-media__text', tabindex: '0', text })); }
     } else {
       if (file.ext === 'json') { try { text = JSON.stringify(JSON.parse(text), null, 2); } catch { /* shown as it is */ } }
       host.append(el('pre', { class: 'gs-media__text', tabindex: '0', text }));
@@ -346,7 +354,7 @@ function textView(host, file, { source, signal, onDownload }) {
     wait.remove();
     fileCard(host, file, { why: t('The file could not be loaded.'), onDownload });
   });
-  return { zoomable: false, destroy() {} };
+  return { zoomable: false, destroy() { md?.destroy(); } };
 }
 
 /**

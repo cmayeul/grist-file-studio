@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { attachmentLink, attachmentIdOf, isDataUrl, isWebUrl, pastedName, imageSources } from '../src/model/mdimage.js';
+import { attachmentLink, attachmentIdOf, isDataUrl, isWebUrl, pastedName, imageSources, svgSize } from '../src/model/mdimage.js';
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; };
@@ -39,5 +39,13 @@ ok('sources from tokens', () => {
   const tokens = [{ type: 'paragraph', tokens: [{ type: 'image', href: 'a.png' }, { type: 'strong', tokens: [{ type: 'image', href: 'b.png' }] }, { type: 'image', href: 'a.png' }] },
     { type: 'list', items: [{ tokens: [{ type: 'text', tokens: [{ type: 'image', href: 'c.png' }] }] }] }];
   assert.deepEqual(imageSources(tokens), ['a.png', 'b.png', 'c.png']);
+});
+ok('svg size', () => {
+  assert.deepEqual(svgSize('<svg xmlns="http://www.w3.org/2000/svg" width="90" height="20"><rect/></svg>'), { w: 90, h: 20 });
+  assert.deepEqual(svgSize('<svg width="30pt" height="15pt"></svg>'), { w: 40, h: 20 });
+  assert.deepEqual(svgSize('<?xml version="1.0"?><svg viewBox="0 0 120 60" xmlns="x"></svg>'), { w: 120, h: 60 });
+  assert.deepEqual(svgSize("<svg viewBox='0,0,50,25'></svg>"), { w: 50, h: 25 });
+  assert.equal(svgSize('<svg width="100%"></svg>'), null);
+  assert.equal(svgSize('not svg'), null);
 });
 console.log(`mdimage: ${n} checks passed`);

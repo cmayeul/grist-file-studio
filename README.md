@@ -1,7 +1,7 @@
 # File Studio — a custom widget for Grist (by ANUPRESS)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2563EB.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.25.0-0F1B2D.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.26.0-0F1B2D.svg)](CHANGELOG.md)
 
 Grist keeps the files of a table in **Attachments** columns, where a cell shows a few thumbnails. File Studio is where you **work with
 those files**: see them as cards, as a wall, as a list or one record at a time; open anything large (photos, PDFs, Word, Excel and
@@ -559,3 +559,4 @@ A picture in a `.md` file is only the line `![description](address)`. The editor
 - **PDF**: every picture is read (from the record with the widget's token, from a web address only if its site allows it) and drawn into the PDF as a JPEG or PNG of at most 1600 px, so the PDF no longer depends on the links. A picture that cannot be read is shown by its description in brackets, and the editor says how many.
 - A picture removed from the text stays in the record as an attachment; delete it there if you do not want it.
 - Pictures that arrive already embedded as `data:` (copied from some pages) are kept as they are in the file, which makes it large.
+- **Many files at once**: mark several Markdown files (or right click a record) and choose *Export Markdown files to PDF*; each PDF goes into the record of its file. The viewer shows a Markdown file as a page.

@@ -21,7 +21,7 @@ eq('inline text, bold, italic, strike, code, link', runs.map((r) => [r.text, !!r
   [' ', false, false, '', '', ''], ['e', false, false, '', 'Courier', ''], [' ', false, false, '', '', ''], ['f', false, false, 'underline', '', 'https://x.org'], [' g', false, false, '', '', ''],
 ]);
 eq('a script link is text, not a link', inlineRuns(lex('[x](javascript:alert(1))')[0].tokens).map((r) => [r.text, r.link || '']), [['x', '']]);
-eq('a picture is its description', inlineRuns(lex('![the kitchen](k.jpg)')[0].tokens).map((r) => r.text), ['[the kitchen]']);
+eq('a picture not drawn is its description and its address', inlineRuns(lex('![the kitchen](k.jpg)')[0].tokens).map((r) => r.text), ['the kitchen', ' (k.jpg)']);
 eq('inline html is dropped, its text stays', inlineRuns(lex('a <b>bold</b> b')[0].tokens).map((r) => r.text).join(''), 'a bold b');
 
 // blocks
@@ -53,7 +53,10 @@ eq('natural size at 96 dpi', shown[1].width, 300);
 eq('wide pictures fit the text', Math.round(withImg('b.png', { src: PNG, w: 4000, h: 100 })[1].width * 100), Math.round((595.28 - 112) * 100));
 eq('tall pictures are kept to most of a page', withImg('c.png', { src: PNG, w: 600, h: 4000 })[1].width < 90, true);
 eq('a picture not read stays its description', withImg('d.png', null).map((n) => (n.image ? 'image' : 'text')), ['text']);
-eq('buildDocument forgets the pictures of the last one', buildDocument(lex('![x](a.png)'), {}).content[0].text.some?.((r) => r.text === '[x]'), true);
+const fb = buildDocument(lex('![1.0](https://img.shields.io/badge/v-1.0-blue.svg)'), {}).content[0].text;
+eq('an undrawn picture keeps its description as a link, and its address', [fb[0].text, fb[0].link, fb[1].text.trim()], ['1.0', 'https://img.shields.io/badge/v-1.0-blue.svg', '(https://img.shields.io/badge/v-1.0-blue.svg)']);
+eq('buildDocument forgets the pictures of the last one', buildDocument(lex('![x](a.png)'), {}).content[0].text[0].text, 'x');
+eq('a data address is not printed', buildDocument(lex('![x](data:image/png;base64,AAAA)'), {}).content[0].text.length, 1);
 const pdfWithImage = await markdownToPdf('# Image\n\n![pixel](px.png)\n', { loadImage: async () => null });
 eq('a picture that cannot be loaded is counted', pdfWithImage.missing, 1);
 

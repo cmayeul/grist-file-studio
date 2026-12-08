@@ -3,7 +3,7 @@
 // model/mdpdf.js, which is pure; this file only loads the library and asks it for the pages.
 
 import { buildDocument } from '../model/mdpdf.js';
-import { imageSources } from '../model/mdimage.js';
+import { imageSources, svgSize } from '../model/mdimage.js';
 import { decodeBitmap } from './picture.js';
 
 let libPromise = null;
@@ -18,25 +18,41 @@ export function loadPdfMake() {
   return libPromise;
 }
 
+/** An SVG drawn by the browser as a picture: {img, w, h, close()}, w and h the size it says it has; null when it is not one. */
+async function svgImage(blob) {
+  let text;
+  try { text = await blob.text(); } catch { return null; }
+  if (!/<svg[\s>]/i.test(text.slice(0, 4096))) return null;
+  const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
+  const img = new Image();
+  try { await new Promise((ok, no) => { img.onload = ok; img.onerror = () => no(new Error('svg')); img.src = url; }); } catch { URL.revokeObjectURL(url); return null; }
+  const said = svgSize(text);
+  return { img, w: img.naturalWidth || said?.w || 600, h: img.naturalHeight || said?.h || 400, close: () => URL.revokeObjectURL(url) };
+}
+
 /**
  * A picture as pdfmake takes it: JPEG or PNG as a data address, drawn again at no more than `maxSide` pixels. A photo becomes a
- * JPEG on white (the page is white); a PNG stays one, so a screenshot's text stays sharp. null when the browser cannot read it.
+ * JPEG on white (the page is white); a PNG stays one, so a screenshot's text stays sharp; an SVG is drawn as a PNG, three times
+ * larger than it says so that lines stay sharp. null when the browser cannot read it (the PDF then shows its description and address).
  */
 export async function pdfImage(blob, maxSide = 1600) {
-  let bmp;
-  try { bmp = await decodeBitmap(blob); } catch { return null; }
+  let src, w, h, close = () => {}, png = blob.type === 'image/png' && blob.size < 900e3, grow = 1;
+  try { const bmp = await decodeBitmap(blob); src = bmp; w = bmp.width; h = bmp.height; close = () => bmp.close?.(); }
+  catch {
+    const sv = await svgImage(blob);
+    if (!sv) return null;
+    src = sv.img; w = sv.w; h = sv.h; close = sv.close; png = true; grow = 3;
+  }
   try {
-    const { width: w, height: h } = bmp;
-    const k = Math.min(1, maxSide / Math.max(w, h));
+    const k = Math.min(grow, maxSide / Math.max(w, h));
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
     const ctx = c.getContext('2d');
-    const png = blob.type === 'image/png' && blob.size < 900e3;
     if (!png) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); }
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(bmp, 0, 0, c.width, c.height);
-    return { src: c.toDataURL(png ? 'image/png' : 'image/jpeg', 0.85), w: c.width, h: c.height };
-  } catch { return null; } finally { bmp.close?.(); }
+    ctx.drawImage(src, 0, 0, c.width, c.height);
+    return { src: c.toDataURL(png ? 'image/png' : 'image/jpeg', 0.85), w: Math.round(w * Math.min(1, k / grow)), h: Math.round(h * Math.min(1, k / grow)) };
+  } catch { return null; } finally { close(); }
 }
 
 /**

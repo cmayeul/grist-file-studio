@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.26.0
+
+Markdown files:
+
+- **Preview in the viewer.** A Markdown file selected in the viewer is shown as the page it makes (the editor's page, read-only), not as raw text. Pictures of the record are shown too; links open in a new tab.
+- **Editor bar.** The Close button is at the right end of the bar, as in the viewer. **Save** and **PDF** are buttons with an arrow: the label saves in the record / saves the PDF in the record at once (download when the record cannot take files), the arrow opens the other ways (copy, download…).
+- **Pictures in the PDF.** An SVG is drawn into the PDF (as a PNG). A picture that cannot be read (another site refusing the download, an unknown format) is shown as its description, linked to its address, followed by the address, instead of a bare `[description]`.
+- **Right click.** The record or file clicked with the right button becomes the selected record before its menu opens.
+- **PDF in bulk.** *Export to PDF* on a Markdown file, *Export Markdown files to PDF* on several marked files or on a record: no editor opens, each PDF goes into the record of its own file (column from Columns and options → Exports, or asked once), a PDF of the same name there is replaced, and one Undo takes everything back.
+
 ## 1.25.0
 
 Pictures in Markdown files:

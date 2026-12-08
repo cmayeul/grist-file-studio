@@ -19,13 +19,14 @@ import { walkEntries, listFromInput, hasFolders } from './media/dropwalk.js';
 import { newFolder as newFolderActions, renameFolder as renameFolderActions, canName, newestId, folderStats, clipFiles, canDeleteFolder, deleteFolderActions } from './model/folders.js';
 import { NOTES_TABLE, createTable, cleanTag, rowsAreNotes, parseNotes, allTags, setNote, addTagTo, carryNotes, notesText } from './model/notes.js';
 import { attachmentIds, cellText } from './model/values.js';
-import { addFiles as addFilesActions, removeFile, removeFiles, moveFile, newRecords, renameFiles, sharedValue, replaceFile, replaceEverywhere, removeEverywhere, removeManyEverywhere, replaceMany, insertAfter, insertManyAfter, mergeResult, copyFilesTo, moveFilesTo } from './model/edits.js';
+import { cellOf as listCell, addFiles as addFilesActions, removeFile, removeFiles, moveFile, newRecords, renameFiles, sharedValue, replaceFile, replaceEverywhere, removeEverywhere, removeManyEverywhere, replaceMany, insertAfter, insertManyAfter, mergeResult, copyFilesTo, moveFilesTo } from './model/edits.js';
 import { buildIndex, cellLink } from './model/locations.js';
 import { exportPaths, safeName } from './model/names.js';
 import { extOf, baseOf, sizeText, typeLabel } from './model/kinds.js';
-import { isMarkdown, starterText, uniqueName } from './model/mdfile.js';
+import { isMarkdown, starterText, uniqueName, splitFrontMatter, pdfNameOf } from './model/mdfile.js';
 import { attachmentLink, attachmentIdOf, pastedName, isDataUrl } from './model/mdimage.js';
 import { chooseImage } from './ui/imagepick.js';
+import { makeDisplay } from './media/mdimages.js';
 import { readOptions, writeOptions, readView, writeView } from './model/settings.js';
 import { createThumbs } from './media/thumbs.js';
 import { openPdf } from './media/pdf.js';
@@ -420,6 +421,7 @@ function menuItems(f, { inLightbox = false } = {}) {
   const items = [];
   if (!inLightbox) items.push([t('Open'), () => openFile(f, null, V().layout === 'files' ? 'wall' : f.rowId)]);
   if (canEditContent(f)) items.push([t('Edit…'), () => editFile(f), { hint: can ? null : t('Changes can be downloaded, not saved here') }]);
+  if (isMarkdown(f.ext) && f.size <= 2e6) items.push([t('Export to PDF'), () => exportMarkdownPdfs([f]), { disabled: !canEdit() || !pdfColumns().length, hint: t('The PDF goes into the record of the file') }]);
   items.push(
     [t('Download'), () => downloadFile(f)],
     [t('Open in a new tab'), () => openInTab(f)],
@@ -449,6 +451,7 @@ function menuItems(f, { inLightbox = false } = {}) {
 function fileMenu(f, anchor) {
   // Right click on one of several marked files: the menu of the marked files, as on a computer.
   if (S.marked.size > 1 && S.marked.has(f.key) && V().layout === 'files') { markedMenu(anchor); return; }
+  if (f.rowId !== S.current && V().layout !== 'viewer') select(f.rowId);   // the record that was clicked becomes the selected one
   openMenu(shell, anchor, menuItems(f));
 }
 
@@ -497,7 +500,7 @@ function pdfExportOptions(f) {
 // A picture is a link to an attachment of the document (model/mdimage.js). Pasting one sends it to the record of the file at
 // once; the page shows a link of ours by fetching the attachment with the widget's own token, since the bare address needs
 // a session the widget's frame does not have; the PDF takes the bytes the same way.
-const shownImages = new Map();   // attachment id -> object URL
+let displayImage = null;
 async function attachmentBlobOf(src) {
   const id = attachmentIdOf(src, await source.attachmentBase().catch(() => null));
   return id == null ? null : source.blob({ attId: id, name: '' }).catch(() => null);
@@ -505,12 +508,7 @@ async function attachmentBlobOf(src) {
 function imageOptions(f) {
   const cols = pdfColumns();
   return {
-    async display(src) {
-      const id = attachmentIdOf(src, await source.attachmentBase().catch(() => null));
-      if (id == null) return src;
-      if (!shownImages.has(id)) { const b = await source.blob({ attId: id, name: '' }).catch(() => null); if (!b) return src; shownImages.set(id, URL.createObjectURL(b)); }
-      return shownImages.get(id);
-    },
+    display: (src) => (displayImage ||= makeDisplay(source))(src),
     async bytes(src) {
       if (isDataUrl(src)) return (await fetch(src)).blob();
       const own = await attachmentBlobOf(src);
@@ -532,6 +530,55 @@ function imageOptions(f) {
     upload: canEdit() ? (file) => uploadedImage(f, file) : null,
   };
 }
+/**
+ * Markdown files to PDF without opening them: each PDF goes into the record of its own file, in one column (Columns and options →
+ * Exports, or asked once). A PDF of the same name already there (an earlier export) is replaced. One write, so one Undo.
+ */
+async function exportMarkdownPdfs(files) {
+  const mds = files.filter((f) => isMarkdown(f.ext) && f.size <= 2e6);
+  if (!mds.length) { toast(t('There is no Markdown file to export.')); return; }
+  if (!canEdit()) { toast(readOnlyWhy()); return; }
+  const cols = pdfColumns();
+  if (!cols.length) { toast(t('This table has no Attachments column to put a PDF in.')); return; }
+  const col = await chooseColumn(cols, { saved: S.settings.export?.pdfColumn, first: mds[0].col,
+    title: mds.length > 1 ? t('Which column should the PDFs go in?') : t('Which column should the PDF go in?'), body: t('You can choose one for good in Columns and options.') });
+  if (!col) return;
+  const { markdownToPdf } = await import('./media/mdpdf.js');
+  const byRow = new Map();
+  let failed = 0, missing = 0;
+  for (let i = 0; i < mds.length; i++) {
+    const f = mds[i];
+    toast(t('Making the PDFs… {i} of {n}', { i: i + 1, n: mds.length }));
+    try {
+      const bytes = new Uint8Array(await (await source.blob(f)).arrayBuffer());
+      let raw;
+      try { raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { raw = new TextDecoder('windows-1252').decode(bytes); }
+      const { body } = splitFrontMatter(raw.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n'));
+      const pdf = await markdownToPdf(body, { title: baseOf(f.name), culture: gristCulture(), loadImage: imageOptions(f).bytes });
+      missing += pdf.missing || 0;
+      const name = pdfNameOf(f.name);
+      const id = await uploadOne(pdf, name);
+      if (id == null) { failed++; continue; }
+      if (!byRow.has(f.rowId)) byRow.set(f.rowId, []);
+      byRow.get(f.rowId).push({ id, name });
+    } catch { failed++; }
+  }
+  const actions = [];
+  let done = 0;
+  for (const [rowId, made] of byRow) {
+    const ids = attachmentIds(cellOf(rowId, col.id));
+    for (const m of made) {
+      const same = ids.findIndex((x) => S.meta.get(x)?.name === m.name);
+      if (same >= 0) ids[same] = m.id; else ids.push(m.id);
+      done++;
+    }
+    actions.push(['UpdateRecord', S.tableId, rowId, { [col.id]: listCell(ids) }]);
+  }
+  if (!actions.length) { toast(t('No PDF could be made.')); return; }
+  const note = [failed ? tn(failed, '{n} file failed.', '{n} files failed.') : '', missing ? tn(missing, '{n} picture is shown by its description.', '{n} pictures are shown by their description.') : ''].filter(Boolean).join(' ');
+  await write(actions, `${tn(done, 'Exported {n} PDF into its record.', 'Exported {n} PDFs, each into its record.')}${note ? ' ' + note : ''}`);
+}
+
 /** A picture file into the record of `f` (the column from Columns and options, or asked), and its link. null when cancelled. */
 async function uploadedImage(f, file) {
   if (!canEdit()) throw new Error(readOnlyWhy());
@@ -1827,6 +1874,7 @@ function markedMenu(anchor) {
     [t('Rename…'), () => renameMany(files), { disabled: !edit }],
     files.some((f) => f.kind === 'heic') && [t('Convert to JPEG'), () => convertHeic(files), { disabled: !edit }],
     files.length >= 2 && files.some(mergeable) && [t('Merge into PDF…'), () => mergeFiles(files), { disabled: !edit }],
+    files.some((f) => isMarkdown(f.ext)) && [t('Export Markdown files to PDF'), () => exportMarkdownPdfs(files), { disabled: !can, hint: t('Each PDF goes into the record of its file') }],
     pictures && [t('Photo report…'), () => photoReport(files, null)],
     pair && [t('Compare'), () => compareFiles(files[0], files[1])],
     null,
@@ -1864,6 +1912,7 @@ function folderProps(rowId) {
 function recordMenu(rowId, anchor) {
   const rec = recordOf(rowId);
   if (!rec) return;
+  if (rowId !== S.current) select(rowId);   // the record that was clicked becomes the selected one, as on a click on its title
   const can = canEdit() && !!fileColumn();
   const folder = canFolder();
   openMenu(shell, anchor, tidy([
@@ -1879,6 +1928,7 @@ function recordMenu(rowId, anchor) {
     S.roles.parent && S.tree?.nodes.get(rowId)?.parent && [t('Move to the top level'), () => moveFolder(rowId, 0), { disabled: !canEdit() }],
     canEdit() && [t('Delete folder…'), () => deleteFolder(rowId), { danger: true, disabled: !canDeleteFolder(rec, S.tree?.nodes.get(rowId)), note: canDeleteFolder(rec, S.tree?.nodes.get(rowId)) ? null : t('Only an empty folder') }],
     null,
+    rec.files.some((f) => isMarkdown(f.ext)) && [t('Export Markdown files to PDF'), () => exportMarkdownPdfs(rec.files), { disabled: !can, hint: t('Each PDF goes into this record') }],
     [t('Download as zip'), () => zipRecord(rowId), { disabled: !rec.files.length }],
     [t('Photo report…'), () => photoReport(rec.files, rec), { disabled: !rec.files.some((f) => REPORT_PICTURE.test(f.ext)) }],
     [t('Select this record'), () => select(rowId)],
